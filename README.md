@@ -27,6 +27,6 @@ Then on your phone: Chrome → ⋮ → *Add to Home screen*, or Safari → Share
 | Firefox | Typing only (no speech recognition) |
 
 ## Editing
-The page is built from `src/template.html` and the command parser `src/core.js`. After editing, run `python src/build.py` to regenerate `index.html`.
+The page is built from `src/template.html` and the command parser `src/core.js`. After editing, run `python src/build.py` to regenerate `index.html`, then bump `CACHE_NAME` in `sw.js` (e.g. `jarvis-shell-v3`) so installed copies pick up the new icons and files.
 
 An original fan-made project; not affiliated with any film studio.

@@ -6,6 +6,8 @@
 <title>JARVIS voice assistant</title>
 <meta name="claude:search" content="A JARVIS-style voice command assistant with a glowing reactor HUD. Say the wake word Jarvis, then ask for the time, weather, timers, reminders, notes, calculations, web searches, YouTube, jokes or system status, and it answers out loud. Works by voice or typing on laptop and phone, like a sci-fi AI butler or Iron Man style assistant.">
 <meta name="theme-color" content="#031317">
+<meta name="color-scheme" content="dark">
+<meta name="format-detection" content="telephone=no">
 <meta name="description" content="JARVIS-style voice command assistant for laptop and phone.">
 <meta name="apple-mobile-web-app-capable" content="yes">
 <meta name="mobile-web-app-capable" content="yes">
@@ -13,6 +15,7 @@
 <meta name="apple-mobile-web-app-title" content="JARVIS">
 <link rel="manifest" href="manifest.webmanifest">
 <link rel="icon" href="icon.svg" type="image/svg+xml">
+<link rel="icon" href="icon-192.png" sizes="192x192" type="image/png">
 <link rel="apple-touch-icon" href="icon-192.png">
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
@@ -109,6 +112,63 @@ dialog::backdrop{background:#000a}
 @media (max-width:1100px){.grid{grid-template-columns:minmax(0,1fr) minmax(0,1fr)}.side{grid-column:1/-1;display:grid;grid-template-columns:repeat(auto-fit,minmax(240px,1fr))}}
 @media (max-width:720px){.grid{grid-template-columns:minmax(0,1fr);gap:14px;padding-top:12px}.reactor{width:min(82vw,360px)}.log{max-height:none;min-height:220px}.brand small{display:none}.support div{grid-template-columns:minmax(0,1fr);gap:2px}.dlg .row{grid-template-columns:1fr}}
 @media (prefers-reduced-motion:reduce){*{scroll-behavior:auto!important}}
+
+/* Responsive refinement: phone, tablet, desktop */
+:root{--page-gutter:clamp(14px,2.4vw,32px);--top-height:64px;text-size-adjust:100%;-webkit-text-size-adjust:100%}
+html{min-height:100%;scroll-padding-top:calc(var(--top-height) + 12px)}
+body{min-height:100dvh}
+.top{min-height:var(--top-height);padding-left:max(var(--page-gutter),env(safe-area-inset-left));padding-right:max(var(--page-gutter),env(safe-area-inset-right))}
+.grid{width:min(100%,1560px);grid-template-columns:minmax(260px,1.02fr) minmax(300px,1fr) minmax(230px,.78fr);align-items:start;gap:clamp(12px,1.6vw,22px);padding-left:var(--page-gutter);padding-right:var(--page-gutter)}
+.core,.feed,.side{min-width:0}
+.reactor{width:min(100%,440px);display:block;-webkit-user-select:none;user-select:none}
+.reactor canvas{width:100%;height:100%}
+.btn,.ib,.panel .x,.ask button,.chips button,.links a{touch-action:manipulation}
+.btn,.ib,.panel .x,.ask button,.chips button{min-height:44px}
+.ask input,.dlg input,.dlg select{min-width:0}
+.ask input{width:100%}
+.log{overscroll-behavior:contain;scrollbar-gutter:stable}
+.chips{overscroll-behavior-x:contain;-webkit-overflow-scrolling:touch}
+.panel,.cmds>div,.support>div{min-width:0}
+dialog{overscroll-behavior:contain}
+dialog[open]{margin:auto}
+.dlg{max-height:min(88dvh,900px);overflow-y:auto;overscroll-behavior:contain;padding:clamp(14px,3vw,22px)}
+.dlg .acts{position:sticky;bottom:-1px;padding-top:8px;background:linear-gradient(transparent,#041a21 20%)}
+button,input,select{-webkit-tap-highlight-color:transparent}
+button:disabled{cursor:not-allowed;opacity:.55}
+@media(min-width:1500px){.grid{gap:24px;padding-top:24px}.reactor{width:min(100%,480px)}}
+@media(max-width:1100px){.grid{grid-template-columns:minmax(0,1fr) minmax(0,1fr);max-width:980px}.core{grid-column:1}.feed{grid-column:2}.side{grid-column:1/-1;display:grid;grid-template-columns:repeat(3,minmax(0,1fr));align-items:start}.reactor{width:min(100%,390px)}.log{min-height:280px}}
+@media(max-width:760px){
+:root{--page-gutter:14px;--top-height:58px}
+.top{gap:8px}.brand{gap:8px}.brand>svg{width:30px;height:30px;flex:0 0 30px}.brand h1{font-size:clamp(21px,6vw,28px)}.clock{font-size:clamp(18px,5vw,22px)}
+.grid{grid-template-columns:minmax(0,1fr);gap:18px;padding-top:14px;padding-bottom:22px}
+.core,.feed,.side{grid-column:1}.core{gap:10px}.reactor{width:min(82vw,350px)}.reactor .lbl{font-size:15px}
+.live{max-width:38rem;font-size:16px;min-height:2.8em}.ctrls{gap:8px}.btn{padding:9px 15px}
+.feed{gap:9px}.log{min-height:210px;max-height:42dvh;padding:11px}.msg{max-width:94%}
+.ask input{min-height:50px}.ask button{min-height:50px;padding:0 16px}
+.chips{margin-right:calc(-1 * var(--page-gutter));padding-right:var(--page-gutter)}
+.side{grid-template-columns:repeat(2,minmax(0,1fr));gap:10px}.side .panel:last-child{grid-column:1/-1}.panel{padding:12px}
+.band{padding-top:30px;padding-bottom:30px}.cmds{grid-template-columns:repeat(auto-fit,minmax(min(100%,220px),1fr))}
+.support div{grid-template-columns:minmax(0,1fr);gap:3px}.foot{padding-bottom:calc(18px + env(safe-area-inset-bottom,0px))}
+.dlg .row{grid-template-columns:minmax(0,1fr)}.dlg .acts{justify-content:stretch}.dlg .acts button{flex:1 1 100%}
+}
+@media(max-width:420px){
+:root{--page-gutter:12px}.brand small{display:none}.brand h1{letter-spacing:.02em}.ib{width:42px;height:42px}
+.reactor{width:min(86vw,320px)}.side{grid-template-columns:minmax(0,1fr)}.side .panel:last-child{grid-column:auto}
+.log{max-height:38dvh}.ask{gap:6px}.ask button{padding:0 13px}.band h2{font-size:29px}.cmds{grid-template-columns:minmax(0,1fr)}
+}
+@media(max-width:760px) and (orientation:landscape){
+.grid{grid-template-columns:minmax(0,.9fr) minmax(0,1.1fr);align-items:start}
+.core{grid-column:1}.feed{grid-column:2}.side{grid-column:1/-1;grid-template-columns:repeat(3,minmax(0,1fr))}
+.side .panel:last-child{grid-column:auto}.reactor{width:min(58vw,270px)}.log{min-height:180px;max-height:48dvh}
+}
+@media(max-width:760px) and (orientation:portrait){.grid{grid-template-columns:minmax(0,1fr)}.core,.feed,.side{grid-column:1}}
+@media(hover:hover) and (pointer:fine){.btn:hover,.ib:hover,.chips button:hover,.panel .x:hover{filter:brightness(1.14)}}
+@media(pointer:coarse){.btn,.ib,.panel .x,.ask button,.chips button{min-height:46px}}
+@media(prefers-reduced-motion:reduce){
+*,*::before,*::after{animation-duration:.01ms!important;animation-iteration-count:1!important;transition-duration:.01ms!important}
+.log{scroll-behavior:auto}
+}
+
 </style>
 </head>
 <body>
@@ -999,7 +1059,14 @@ function drawFrame(now) {
   ctx.strokeStyle = '#ffffffaa'; ctx.lineWidth = 1.5; ctx.beginPath(); ctx.arc(cx, cy, R * 0.2, 0, 7); ctx.stroke();
 }
 function loop(now) { if (!document.hidden) drawFrame(now); requestAnimationFrame(loop); }
-if (reduced) { drawFrame(0); addEventListener('resize', () => drawFrame(0)); } else requestAnimationFrame(loop);
+if (reduced) { drawFrame(0); } else requestAnimationFrame(loop);
+const resizeReactor = () => { if (reduced) drawFrame(0); };
+if ('ResizeObserver' in window) {
+  const reactorObserver = new ResizeObserver(resizeReactor);
+  reactorObserver.observe(cv);
+} else addEventListener('resize', resizeReactor, { passive: true });
+addEventListener('orientationchange', () => setTimeout(resizeReactor, 120), { passive: true });
+document.addEventListener('visibilitychange', () => { if (!document.hidden && reduced) drawFrame(0); });
 
 /* ---------- tick: clock + timers ---------- */
 function tick() {
