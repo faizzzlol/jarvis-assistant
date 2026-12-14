@@ -235,17 +235,20 @@ button:disabled{cursor:not-allowed;opacity:.55}
       <label>Call me<select id="sTitle"><option value="sir">Sir</option><option value="ma'am">Ma’am</option><option value="boss">Boss</option><option value="">My name</option></select></label>
     </div>
     <fieldset><legend>Voice</legend>
-      <label>Voice<select id="sVoice"></select></label>
+      <label>Voice engine<select id="sEngine"><option value="jarvis">JARVIS neural voice (sounds the same on every device)</option><option value="device">This device’s built-in voice</option></select></label>
+      <label id="nvWrap">JARVIS voice<select id="sNVoice"><option value="bm_george">George: deep and calm (recommended)</option><option value="bm_fable">Fable: warm storyteller</option><option value="bm_daniel">Daniel: crisp and formal</option><option value="bm_lewis">Lewis: brighter, younger</option></select></label>
+      <label id="dvWrap">Device voice<select id="sVoice"></select></label>
       <div class="row">
         <label>Speed <input id="sRate" type="range" min="0.7" max="1.5" step="0.05"></label>
-        <label>Pitch <input id="sPitch" type="range" min="0.5" max="1.5" step="0.05"></label>
+        <label id="pitchWrap">Pitch <input id="sPitch" type="range" min="0.5" max="1.5" step="0.05"></label>
       </div>
       <div class="row">
         <label>Listening language<select id="sLang"><option value="en-US">English (US)</option><option value="en-GB">English (UK)</option><option value="en-IN">English (India)</option><option value="en-AU">English (Australia)</option><option value="en-SG">English (Singapore)</option><option value="en-MY">English (Malaysia)</option></select></label>
         <label class="chk"><input type="checkbox" id="sSpeak"> Speak replies out loud</label>
       </div>
       <div class="ctrls" style="justify-content:flex-start"><button type="button" class="btn ghost" id="moviePreset">JARVIS-style preset</button><button type="button" class="btn ghost" id="testVoice">Test voice</button></div>
-      <small>Best voices: Microsoft Ryan in Edge on a laptop. On iPhone, download “Arthur (Enhanced)” or “Daniel (Enhanced)” in Settings › Accessibility › Spoken Content › Voices › English (UK).</small>
+      <label class="chk" id="gpuWrap"><input type="checkbox" id="sGpu"> Use the graphics chip for the voice (faster on laptops, larger one-time download)</label>
+      <small id="voiceNote">The JARVIS voice is a neural voice that runs inside the browser. It downloads once (about 90 MB, a few minutes on mobile data), then sounds identical on iPhone, Android and laptops and keeps working offline.</small>
     </fieldset>
     <fieldset><legend>Weather</legend>
       <div class="row">
@@ -737,7 +740,7 @@ const store = {
   get(k, d) { try { const v = localStorage.getItem('jarvis.' + k); return v ? JSON.parse(v) : d; } catch (e) { return d; } },
   set(k, v) { try { localStorage.setItem('jarvis.' + k, JSON.stringify(v)); } catch (e) {} }
 };
-const DEF = { name: '', title: 'sir', wake: true, voice: '', rate: 0.95, pitch: 0.85, lang: (navigator.language || 'en-US').startsWith('en') ? navigator.language : 'en-US', city: '', units: 'c', speak: true, chime: true, aiKey: '', aiModel: 'claude-opus-5-5' };
+const DEF = { name: '', title: 'sir', wake: true, voice: '', rate: 0.95, pitch: 0.85, lang: (navigator.language || 'en-US').startsWith('en') ? navigator.language : 'en-US', city: '', units: 'c', speak: true, chime: true, aiKey: '', aiModel: 'claude-opus-5-5', vengine: 'jarvis', nvoice: 'bm_george', gpu: false };
 const S = Object.assign({}, DEF, store.get('settings', {}));
 let timers = store.get('timers', []);
 let notes = store.get('notes', []);
@@ -859,12 +862,149 @@ function sayNative(text) {
     next();
   });
 }
+
+/* ---------- JARVIS neural voice (Kokoro, runs in a Web Worker; identical on every device) ---------- */
+const NVOICES = [['bm_george', 'George'], ['bm_fable', 'Fable'], ['bm_daniel', 'Daniel'], ['bm_lewis', 'Lewis']];
+const canNeural = typeof Worker !== 'undefined' && typeof WebAssembly === 'object' && !(inFrame && window.claude);
+const neural = { worker: null, ready: false, failed: '', pct: 0, seq: 0, pending: new Map(), files: {}, analyser: null, src: null, token: 0, announced: false };
+const WORKER_SRC = `
+import { KokoroTTS } from "https://cdn.jsdelivr.net/npm/kokoro-js@1.2.1/dist/kokoro.web.js";
+let tts = null, loading = null, cancelBelow = 0, chain = Promise.resolve();
+function load(o) {
+  if (!loading) loading = KokoroTTS.from_pretrained("onnx-community/Kokoro-82M-v1.0-ONNX", {
+    dtype: o.gpu ? "fp32" : "q8", device: o.gpu ? "webgpu" : "wasm",
+    progress_callback: p => { if (p && p.status === "progress") postMessage({ type: "progress", file: p.file, loaded: p.loaded || 0, total: p.total || 0 }); }
+  }).then(t => { tts = t; postMessage({ type: "ready" }); }, e => { loading = null; throw e; });
+  return loading;
+}
+onmessage = e => {
+  const m = e.data;
+  if (m.type === "cancel") { cancelBelow = m.below; return; }
+  if (m.type === "load") { load(m).catch(err => postMessage({ type: "fail", message: String(err && err.message || err) })); return; }
+  if (m.type === "speak") {
+    chain = chain.then(async () => {
+      if (m.id < cancelBelow) return postMessage({ type: "skip", id: m.id });
+      try {
+        await load(m);
+        const a = await tts.generate(m.text, { voice: m.voice, speed: m.speed });
+        const pcm = new Float32Array(a.audio);
+        postMessage({ type: "audio", id: m.id, pcm, sr: a.sampling_rate }, [pcm.buffer]);
+      } catch (err) { postMessage({ type: "error", id: m.id, message: String(err && err.message || err) }); }
+    });
+  }
+};`;
+function neuralInit() {
+  if (neural.worker || neural.failed || !canNeural) return;
+  try {
+    const url = URL.createObjectURL(new Blob([WORKER_SRC], { type: 'text/javascript' }));
+    neural.worker = new Worker(url, { type: 'module' });
+  } catch (e) { neuralFail('this browser cannot run the voice engine'); return; }
+  neural.worker.onmessage = e => {
+    const m = e.data;
+    if (m.type === 'progress') {
+      neural.files[m.file] = [m.loaded, m.total];
+      let l = 0, t = 0; for (const k in neural.files) { l += neural.files[k][0]; t += neural.files[k][1]; }
+      const pct = t ? Math.floor(l / t * 100) : 0;
+      if (pct !== neural.pct) { neural.pct = pct; updateSys(); }
+    } else if (m.type === 'ready') {
+      neural.ready = true; neural.pct = 100; updateSys();
+      if (!neural.announced && S.speak && S.vengine === 'jarvis' && audioCtx && !speaking) { neural.announced = true; say('Voice systems online, ' + addr() + '.'); }
+      neural.announced = true;
+    } else if (m.type === 'fail') {
+      neuralFail(m.message);
+    } else {
+      const p = neural.pending.get(m.id); if (!p) return;
+      neural.pending.delete(m.id);
+      if (m.type === 'audio') p.res(m); else if (m.type === 'skip') p.res(null); else p.rej(new Error(m.message));
+    }
+  };
+  neural.worker.onerror = e => { e.preventDefault && e.preventDefault(); neuralFail(e.message || 'the voice engine could not start'); };
+  neural.worker.postMessage({ type: 'load', gpu: !!(S.gpu && navigator.gpu) });
+  updateSys();
+}
+function neuralFail(msg) {
+  neural.failed = msg || 'unknown error'; neural.ready = false;
+  try { neural.worker && neural.worker.terminate(); } catch (e) {}
+  neural.worker = null;
+  for (const p of neural.pending.values()) p.res(null);
+  neural.pending.clear();
+  updateSys();
+  notice('The JARVIS voice could not load (' + neural.failed + '). Replies are shown as text. Check your connection and reload, or turn off “Use the graphics chip” in Settings.');
+}
+function neuralGen(text) {
+  return new Promise((res, rej) => {
+    if (!neural.worker) return res(null);
+    const id = ++neural.seq; neural.pending.set(id, { res, rej });
+    neural.worker.postMessage({ type: 'speak', id, text, voice: S.nvoice, speed: S.rate, gpu: !!(S.gpu && navigator.gpu) });
+  });
+}
+function neuralOut() {
+  if (!neural.analyser && audioCtx) {
+    neural.analyser = audioCtx.createAnalyser(); neural.analyser.fftSize = 512;
+    neural.analyser.connect(audioCtx.destination);
+  }
+  return neural.analyser || (audioCtx && audioCtx.destination);
+}
+function playPcm(a, tok) {
+  return new Promise(res => {
+    if (!a || !audioCtx || tok !== neural.token) return res();
+    const b = audioCtx.createBuffer(1, a.pcm.length, a.sr);
+    b.copyToChannel(a.pcm, 0);
+    const src = audioCtx.createBufferSource(); src.buffer = b; src.connect(neuralOut());
+    src.onended = () => { if (neural.src === src) neural.src = null; res(); };
+    neural.src = src; src.start();
+  });
+}
+async function sayNeural(text) {
+  ensureAudio();
+  const tok = ++neural.token;
+  const parts = sentences(text).map(x => x.trim()).filter(Boolean);
+  let i = 0;
+  const next = () => i < parts.length ? neuralGen(parts[i++]) : null;
+  let p = next();
+  while (p) {
+    let a; try { a = await p; } catch (e) { a = null; }
+    if (tok !== neural.token) return;
+    const pn = next();              // generate the next sentence while this one plays
+    await playPcm(a, tok);
+    if (tok !== neural.token) return;
+    p = pn;
+  }
+}
+function neuralStop() {
+  neural.token++;
+  if (neural.worker) neural.worker.postMessage({ type: 'cancel', below: neural.seq + 1 });
+  try { if (neural.src) neural.src.stop(); } catch (e) {}
+  neural.src = null;
+}
+const levelBuf = new Uint8Array(512);
+function neuralLevel() {
+  if (!neural.analyser || !neural.src) return 0;
+  neural.analyser.getByteTimeDomainData(levelBuf);
+  let s = 0; for (let i = 0; i < levelBuf.length; i++) { const v = (levelBuf[i] - 128) / 128; s += v * v; }
+  return Math.sqrt(s / levelBuf.length);
+}
+function voiceOutName() {
+  if (S.vengine === 'jarvis') {
+    const nm = 'JARVIS · ' + (NVOICES.find(v => v[0] === S.nvoice) || NVOICES[0])[1];
+    if (!canNeural) return tts ? 'Claude voice (inside Claude)' : 'Text only';
+    if (neural.failed) return 'Text only (voice failed)';
+    if (neural.ready) return nm;
+    return neural.worker ? nm + ' · loading ' + neural.pct + '%' : nm;
+  }
+  if (hasSynth) { const v = pickVoice(); return v ? v.name.replace(/^Microsoft |\s*Online.*$| - English.*$/g, '') : 'System default'; }
+  return tts ? 'Claude voice' : 'Off';
+}
 let speakCancel = null;
 async function speak(text) {
   if (!S.speak || !text) return;
   speaking = true; setMode('speaking');
   try {
-    if (hasSynth) await sayNative(text);
+    if (S.vengine === 'jarvis' && canNeural) {
+      if (neural.ready) await sayNeural(text);
+      else if (!neural.failed) { neuralInit(); setLive(text + '  (JARVIS voice loading ' + neural.pct + '%)', false); }
+    } else if (S.vengine === 'jarvis' && tts && !(engine === 'claude' && listening)) await tts.speak(text.slice(0, 2000), { voice: 'glassy', rate: S.rate }).catch(() => {});
+    else if (S.vengine === 'device' && hasSynth) await sayNative(text);
     else if (tts && !(engine === 'claude' && listening)) await tts.speak(text.slice(0, 2000), { voice: 'glassy', rate: S.rate }).catch(() => {});
   } finally {
     speaking = false; ignoreUntil = Date.now() + 700;
@@ -874,6 +1014,7 @@ async function speak(text) {
 function stopSpeaking() {
   try { if (hasSynth) speechSynthesis.cancel(); } catch (e) {}
   try { if (tts) tts.stop(); } catch (e) {}
+  neuralStop();
   if (speakCancel) speakCancel();
   speaking = false; ignoreUntil = Date.now() + 400; setMode(listening ? 'listening' : 'idle');
 }
@@ -1158,13 +1299,13 @@ function updateSys() {
   const v = pickVoice();
   const rows = [
     ['Voice in', engineName() + (listening ? ' · on' : '')],
-    ['Voice out', hasSynth ? (v ? v.name.replace(/^Microsoft |\s*Online.*$| - English.*$/g, '') : 'System default') : tts ? 'Claude voice' : 'Off'],
+    ['Voice out', voiceOutName()],
     ['AI brain', aiName()],
     ['Network', navigator.onLine ? 'Online' : 'Offline'],
     ['Battery', battery ? Math.round(battery.level * 100) + '%' + (battery.charging ? ' · charging' : '') : 'Not reported']
   ];
   $('#sys').innerHTML = rows.map(r => '<dt>' + esc(r[0]) + '</dt><dd>' + esc(r[1]) + '</dd>').join('') + (battery ? '<dt></dt><dd><div class="bar"><i style="width:' + Math.round(battery.level * 100) + '%"></i></div></dd>' : '');
-  $('#engine').textContent = 'Voice in: ' + engineName() + ' · Voice out: ' + (hasSynth || tts ? 'on' : 'off') + (S.speak ? '' : ' (muted)') + ' · Space bar = talk';
+  $('#engine').textContent = 'Voice in: ' + engineName() + ' · Voice out: ' + voiceOutName() + (S.speak ? '' : ' (muted)') + ' · Space bar = talk';
 }
 addEventListener('online', updateSys); addEventListener('offline', updateSys);
 
@@ -1417,6 +1558,11 @@ async function run(input, fromChip) {
     case 'dice': { const s = Math.max(2, Math.min(1000, c.sides || 6)); return say('You rolled a ' + (1 + Math.floor(Math.random() * s)) + (s !== 6 ? ' on a ' + s + '-sided die.' : '.')); }
     case 'random': { const lo = Math.min(c.min, c.max), hi = Math.max(c.min, c.max); return say('Your number is ' + (lo + Math.floor(Math.random() * (hi - lo + 1))) + '.'); }
     case 'voice_next': {
+      if (S.vengine === 'jarvis') {
+        const i = NVOICES.findIndex(v => v[0] === S.nvoice); const nv = NVOICES[(i + 1) % NVOICES.length];
+        S.nvoice = nv[0]; saveSettings(); fillSettings(); updateSys();
+        return say('Voice changed to ' + nv[1] + '. How do I sound, ' + A + '?');
+      }
       if (!voices.length) return say('This device only offers one voice.');
       const cur = pickVoice(); const i = voices.indexOf(cur); const nv = voices[(i + 1) % voices.length];
       S.voice = nv.voiceURI; saveSettings(); fillSettings(); updateSys();
@@ -1458,6 +1604,7 @@ function drawFrame(now) {
   const awake = listening && (listenMode === 'once' || Date.now() < awakeUntil);
   const col = m === 'thinking' ? '#ffffff' : m === 'speaking' ? '#a8f0ff' : listening ? (awake ? '#ff5b4a' : '#3fd6ff') : '#3fd6ff';
   bump *= 0.9;
+  if (speaking && neural.src) bump = Math.max(bump, Math.min(1, neuralLevel() * 5));
   const target = m === 'speaking' ? 0.45 + bump * 0.5 : m === 'thinking' ? 0.35 : listening ? 0.25 + Math.min(1, interimLen / 40) * 0.5 : 0.12 + Math.sin(t * 1.2) * 0.05;
   lvl += (target - lvl) * 0.15;
 
@@ -1530,6 +1677,7 @@ setInterval(tick, 250);
 
 /* ---------- settings ---------- */
 function fillSettings() {
+  $('#sEngine').value = S.vengine; $('#sNVoice').value = S.nvoice; $('#sGpu').checked = S.gpu; syncVoiceUI();
   $('#sName').value = S.name; $('#sTitle').value = S.title; $('#sVoice').value = S.voice; $('#sRate').value = S.rate; $('#sPitch').value = S.pitch;
   $('#sLang').value = S.lang; if (!$('#sLang').value) { const o = document.createElement('option'); o.value = S.lang; o.textContent = S.lang; $('#sLang').appendChild(o); $('#sLang').value = S.lang; }
   $('#sSpeak').checked = S.speak; $('#sCity').value = S.city; $('#sUnits').value = S.units; $('#sKey').value = S.aiKey; $('#sModel').value = S.aiModel; $('#sChime').checked = S.chime;
@@ -1537,16 +1685,26 @@ function fillSettings() {
 }
 function readSettings() {
   S.name = $('#sName').value.trim(); S.title = $('#sTitle').value; if (!S.title && !S.name) S.title = 'sir';
+  const prevGpu = S.gpu; S.vengine = $('#sEngine').value; S.nvoice = $('#sNVoice').value; S.gpu = $('#sGpu').checked;
+  if (prevGpu !== S.gpu && neural.worker) { try { neural.worker.terminate(); } catch (e) {} neural.worker = null; neural.ready = false; neural.files = {}; neural.pct = 0; }
+  if (S.vengine === 'jarvis') { neural.failed = ''; neuralInit(); }
   S.voice = $('#sVoice').value; S.rate = +$('#sRate').value; S.pitch = +$('#sPitch').value; S.lang = $('#sLang').value;
   S.speak = $('#sSpeak').checked; S.city = $('#sCity').value.trim(); S.units = $('#sUnits').value; S.aiKey = $('#sKey').value.trim(); S.aiModel = $('#sModel').value; S.chime = $('#sChime').checked;
   saveSettings(); updateSys(); refreshMic();
 }
+function syncVoiceUI() {
+  const j = $('#sEngine').value === 'jarvis';
+  $('#nvWrap').style.display = j ? '' : 'none'; $('#gpuWrap').style.display = j && navigator.gpu ? '' : 'none';
+  $('#dvWrap').style.display = j ? 'none' : ''; $('#pitchWrap').style.display = j ? 'none' : '';
+  $('#voiceNote').style.display = j ? '' : 'none';
+}
+$('#sEngine').addEventListener('change', syncVoiceUI);
 function openSettings() { fillSettings(); const d = $('#dlg'); if (d.showModal) d.showModal(); else d.setAttribute('open', ''); }
 $('#setBtn').addEventListener('click', openSettings);
 $('#setForm').addEventListener('submit', e => { e.preventDefault(); readSettings(); $('#dlg').close(); addLog('j', 'Settings saved.'); });
 $('#testVoice').addEventListener('click', () => { readSettings(); ensureAudio(); speak('Good ' + partOfDay() + ', ' + addr() + '. This is how I sound.'); });
 $('#moviePreset').addEventListener('click', () => {
-  S.voice = ''; const v = pickVoice(); $('#sVoice').value = v ? v.voiceURI : ''; $('#sRate').value = 0.95; $('#sPitch').value = 0.85; $('#sTitle').value = 'sir';
+  $('#sEngine').value = 'jarvis'; $('#sNVoice').value = 'bm_george'; $('#sRate').value = 0.95; $('#sTitle').value = 'sir'; syncVoiceUI();
   readSettings(); ensureAudio(); speak('Preset applied. Good ' + partOfDay() + ', ' + addr() + '. All systems are online and ready.');
 });
 $('#notifBtn').addEventListener('click', async () => {
@@ -1566,7 +1724,8 @@ $('#sTitle').addEventListener('change', () => { if (!$('#sTitle').value && !$('#
 /* ---------- inputs ---------- */
 function primeSpeech() {
   ensureAudio();
-  if (hasSynth && !primeSpeech.done) { try { const u = new SpeechSynthesisUtterance(' '); u.volume = 0; speechSynthesis.speak(u); } catch (e) {} primeSpeech.done = true; }
+  if (S.vengine === 'jarvis' && canNeural && !neural.worker && !neural.failed) neuralInit();
+  if (hasSynth && S.vengine === 'device' && !primeSpeech.done) { try { const u = new SpeechSynthesisUtterance(' '); u.volume = 0; speechSynthesis.speak(u); } catch (e) {} primeSpeech.done = true; }
 }
 function reactorTap() {
   primeSpeech();
@@ -1612,6 +1771,7 @@ if (!logItems.length) {
 }
 if (hasSynth) { loadVoices(); speechSynthesis.onvoiceschanged = loadVoices; }
 renderTimers(); renderNotes(); fillSettings(); refreshMic(); updateSys();
+if (S.vengine === 'jarvis' && canNeural) neuralInit();
 // timers that ended while the page was closed
 const missed = timers.filter(t => t.end <= Date.now());
 if (missed.length) { timers = timers.filter(t => t.end > Date.now()); store.set('timers', timers); renderTimers(); addLog('j', 'While you were away: ' + missed.map(t => t.kind === 'reminder' ? 'reminder to ' + t.text : (t.label || 'timer') + ' finished').join('; ') + '.'); }

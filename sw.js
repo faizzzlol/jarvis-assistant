@@ -1,5 +1,5 @@
 // JARVIS offline app shell. Voice recognition and online services may still require internet.
-const CACHE_NAME = 'jarvis-shell-v2';
+const CACHE_NAME = 'jarvis-shell-v3';
 const APP_SHELL = ['./','./index.html','./manifest.webmanifest','./icon.svg','./icon-192.png','./icon-512.png','./icon-maskable-512.png'];
 self.addEventListener('install', event => {
   event.waitUntil(caches.open(CACHE_NAME).then(cache => cache.addAll(APP_SHELL)).then(() => self.skipWaiting()));

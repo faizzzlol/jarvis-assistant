@@ -4,7 +4,7 @@ A JARVIS-style voice command assistant that runs in the browser on laptops and p
 
 ## Features
 - Wake word "Jarvis", continuous listening, or tap-to-talk
-- Spoken replies with a calm British voice (with a JARVIS-style preset)
+- One JARVIS voice on every device: a neural British male voice (Kokoro "George", Apache-2.0) that runs inside the browser, downloads once (~90 MB) and then works offline. Choose George, Fable, Daniel or Lewis in Settings.
 - Time, date, world time, live weather (Open-Meteo, no key)
 - Timers, alarms, reminders, notes (saved in your browser)
 - Maths by voice, Google / YouTube / Wikipedia / Maps, open websites
